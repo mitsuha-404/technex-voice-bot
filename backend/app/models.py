@@ -31,7 +31,7 @@ class KnowledgeEntry(Base):
     question: Mapped[str] = mapped_column(String(500), nullable=False, index=True)
     answer_en: Mapped[str] = mapped_column(Text, nullable=False)
     answer_hi: Mapped[str] = mapped_column(Text, nullable=False)
-    keywords: Mapped[str] = mapped_column(String(500), default="", nullable=False, index=True)
+    keywords: Mapped[str] = mapped_column(Text, default="", nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
