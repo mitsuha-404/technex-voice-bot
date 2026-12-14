@@ -2,6 +2,7 @@ export interface AskResponse {
   answer: string;
   language: 'en' | 'hi';
   found: boolean;
+  outcome: 'ANSWERED' | 'UNKNOWN_IN_SCOPE' | 'OUT_OF_SCOPE';
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://127.0.0.1:8000';

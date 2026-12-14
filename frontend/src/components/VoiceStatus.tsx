@@ -3,6 +3,8 @@ import type { OrbState } from '../types/assistant';
 interface VoiceStatusProps {
   state: OrbState;
   message?: string | null;
+  recognizedText?: string | null;
+  answerText?: string | null;
 }
 
 const STATE_LABELS: Record<OrbState, string> = {
@@ -12,11 +14,28 @@ const STATE_LABELS: Record<OrbState, string> = {
   SPEAKING: 'Speaking',
 };
 
-export function VoiceStatus({ state, message }: VoiceStatusProps) {
+export function VoiceStatus({
+  state,
+  message,
+  recognizedText,
+  answerText,
+}: VoiceStatusProps) {
   return (
-    <div className="voice-status" aria-live="polite">
-      <span className={`status-dot status-dot--${state.toLowerCase()}`} />
-      <span className="status-label">{message || STATE_LABELS[state]}</span>
+    <div className="voice-status-wrap" aria-live="polite">
+      {(recognizedText || answerText) && (
+        <div className="conversation-panel">
+          {recognizedText && (
+            <p><span>You:</span> {recognizedText}</p>
+          )}
+          {answerText && (
+            <p><span>Technex:</span> {answerText}</p>
+          )}
+        </div>
+      )}
+      <div className="voice-status">
+        <span className={`status-dot status-dot--${state.toLowerCase()}`} />
+        <span className="status-label">{message || STATE_LABELS[state]}</span>
+      </div>
     </div>
   );
 }

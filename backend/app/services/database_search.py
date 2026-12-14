@@ -8,7 +8,14 @@ from app.services.question_processor import (
     extract_core_text,
     is_clearly_out_of_context,
     normalize_text,
+    strip_supported_mixed_clause,
 )
+
+
+class SearchStatus:
+    ANSWERED = "ANSWERED"
+    UNKNOWN_IN_SCOPE = "UNKNOWN_IN_SCOPE"
+    OUT_OF_SCOPE = "OUT_OF_SCOPE"
 
 
 @dataclass(frozen=True)
@@ -133,35 +140,100 @@ def search_knowledge(
     Returns (answer_text, best_score, matched_question).
     Returns (None, best_score, None) if not found.
     """
+    result = search_knowledge_result(user_text, language, session_id)
+    if result.status != SearchStatus.ANSWERED:
+        return None, result.score, None
+    return result.answer, result.score, result.matched_question
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    status: str
+    answer: str | None
+    score: float
+    matched_question: str | None
+
+
+def _is_in_scope(text: str) -> bool:
+    norm = normalize_text(text)
+    in_scope_words = (
+        "technex", "svpcet", "pallotti", "college", "event", "events",
+        "festival", "coordinator", "mentor", "faculty", "registration",
+        "workshop", "workshops", "sponsor", "sponsors", "prize", "prizes",
+        "venue", "schedule", "timings", "certificate", "certificates", "rules",
+        "rulebook", "canteen", "food", "parking", "accommodation",
+        "admission", "hostel", "placement", "course",
+        "टेकनेक्स", "इवेंट", "कॉलेज", "पंजीकरण", "कोऑर्डिनेटर",
+        "मेंटर", "फैकल्टी", "वर्कशॉप", "स्पॉन्सर", "प्राइज", "वेन्यू",
+        "एडमिशन", "हॉस्टल", "प्लेसमेंट",
+    )
+    return any(word in norm for word in in_scope_words)
+
+
+def search_knowledge_result(
+    user_text: str, language: str, session_id: str = "default"
+) -> SearchResult:
+    """Classify and match a query while preserving the database-only answer boundary."""
     if not _entries_cache:
-        return None, 0.0, None
+        return SearchResult(SearchStatus.OUT_OF_SCOPE, None, 0.0, None)
 
-    if is_clearly_out_of_context(user_text):
-        return None, 0.0, None
+    supported_text = strip_supported_mixed_clause(user_text)
+    if is_clearly_out_of_context(supported_text):
+        return SearchResult(SearchStatus.OUT_OF_SCOPE, None, 0.0, None)
 
-    query_norm = normalize_text(user_text)
-    query_core = extract_core_text(user_text)
+    query_norm = normalize_text(supported_text)
+    query_core = extract_core_text(supported_text)
     last_cat_id = _session_last_category.get(session_id)
+    min_threshold = max(settings.match_threshold, 82.0)
 
-    best_entry: CachedEntry | None = None
-    best_score = 0.0
+    scored: list[tuple[float, CachedEntry]] = []
 
     for entry in _entries_cache:
         score = _score_entry(query_norm, query_core, entry)
-        # Small follow-up boost for the previous topic if there is already a decent match
-        if last_cat_id is not None and entry.category_id == last_cat_id and score >= 62.0:
-            score = min(100.0, score + 3.0)
+        # Only use session category as a tiny tie-breaker on already-confident matches
+        if last_cat_id is not None and entry.category_id == last_cat_id and score >= min_threshold:
+            score = min(100.0, score + 0.5)
+        scored.append((score, entry))
 
-        if score > best_score:
-            best_score = score
-            best_entry = entry
+    scored.sort(key=lambda item: item[0], reverse=True)
+    best_score, best_entry = scored[0]
+    second_score = scored[1][0] if len(scored) > 1 else 0.0
 
-    if best_entry is None or best_score < settings.match_threshold:
-        return None, round(best_score, 2), None
+    query_tokens = set(query_core.split())
+    generic_tokens = {
+        "technex", "svpcet", "pallotti", "vincent", "college",
+        "festival", "event", "events", "information", "details",
+        "टेकनेक्स", "पलोटी", "कॉलेज", "इवेंट", "इवेंट्स",
+    }
+    specific_query_tokens = query_tokens - generic_tokens
+    entry_tokens = set(best_entry.question_core.split())
+    for kw in best_entry.keywords_core:
+        entry_tokens.update(kw.split())
+    has_specific_overlap = bool(
+        specific_query_tokens and
+        (specific_query_tokens & entry_tokens)
+    )
+    if specific_query_tokens and not has_specific_overlap:
+        status = SearchStatus.UNKNOWN_IN_SCOPE if _is_in_scope(supported_text) else SearchStatus.OUT_OF_SCOPE
+        return SearchResult(status, None, round(best_score, 2), None)
+
+    if best_score < min_threshold:
+        status = SearchStatus.UNKNOWN_IN_SCOPE if _is_in_scope(supported_text) else SearchStatus.OUT_OF_SCOPE
+        return SearchResult(status, None, round(best_score, 2), None)
+
+    # Reject ambiguous low-margin guesses between two distinct entries
+    if best_score < 88.0 and abs(best_score - second_score) < 2.0:
+        status = SearchStatus.UNKNOWN_IN_SCOPE if _is_in_scope(supported_text) else SearchStatus.OUT_OF_SCOPE
+        return SearchResult(status, None, round(best_score, 2), None)
 
     answer = best_entry.answer_hi if language == "hi" else best_entry.answer_en
     if not answer:
-        return None, round(best_score, 2), None
+        return SearchResult(SearchStatus.UNKNOWN_IN_SCOPE, None, round(best_score, 2), None)
 
     _session_last_category[session_id] = best_entry.category_id
-    return answer, round(best_score, 2), best_entry.question_raw
+    return SearchResult(
+        SearchStatus.ANSWERED,
+        answer.strip(),
+        round(best_score, 2),
+        best_entry.question_raw,
+    )

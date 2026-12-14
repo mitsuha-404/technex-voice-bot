@@ -3,8 +3,16 @@ import { VoiceStatus } from './components/VoiceStatus';
 import { useVoiceAssistant } from './hooks/useVoiceAssistant';
 
 export function App() {
-  const { orbState, micVolume, speechPulse, statusMessage, needsTap, handleTapToStart } =
-    useVoiceAssistant();
+  const {
+    orbState,
+    micVolume,
+    speechPulse,
+    statusMessage,
+    recognizedText,
+    answerText,
+    needsTap,
+    handleTapToStart,
+  } = useVoiceAssistant();
 
   return (
     <main
@@ -13,7 +21,12 @@ export function App() {
       style={needsTap ? { cursor: 'pointer' } : undefined}
     >
       <AIOrb state={orbState} micVolume={micVolume} speechPulse={speechPulse} />
-      <VoiceStatus state={orbState} message={statusMessage} />
+      <VoiceStatus
+        state={orbState}
+        message={statusMessage}
+        recognizedText={recognizedText}
+        answerText={answerText}
+      />
     </main>
   );
 }

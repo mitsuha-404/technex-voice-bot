@@ -18,6 +18,17 @@ FALLBACK_ANSWERS: dict[LanguageCode, str] = {
     ),
 }
 
+UNKNOWN_IN_SCOPE_ANSWERS: dict[LanguageCode, str] = {
+    "en": (
+        "I don't currently have verified information for that TECHNEX or SVPCET question. "
+        "Please ask the event help desk or the relevant coordinator for the most accurate answer."
+    ),
+    "hi": (
+        "मेरे पास इस टेकनेक्स या एसवीपीसीईटी सवाल की अभी सत्यापित जानकारी उपलब्ध नहीं है। "
+        "कृपया सटीक जानकारी के लिए इवेंट हेल्प डेस्क या संबंधित कोऑर्डिनेटर से पूछें।"
+    ),
+}
+
 
 def detect_language(text: str, requested_language: str | None = None) -> LanguageCode:
     """Detect Hindi if Devanagari script is present; otherwise honor requested language."""

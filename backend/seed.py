@@ -1022,7 +1022,7 @@ ENTRIES = [
 ]
 
 
-def run_seed(reset: bool = True) -> None:
+def run_seed(reset: bool = False) -> None:
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -1047,24 +1047,47 @@ def run_seed(reset: bool = True) -> None:
             cat_map[name] = existing
 
         added = 0
+        updated = 0
         for item in ENTRIES:
             category = cat_map[item["category"]]
-            entry = KnowledgeEntry(
-                category_id=category.id,
-                question=item["question"],
-                answer_en=item["answer_en"],
-                answer_hi=item["answer_hi"],
-                keywords=item["keywords"],
-                status="active",
-            )
-            db.add(entry)
-            added += 1
+            entry = db.query(KnowledgeEntry).filter(
+                KnowledgeEntry.question == item["question"]
+            ).first()
+            if entry:
+                entry.category_id = category.id
+                entry.answer_en = item["answer_en"]
+                entry.answer_hi = item["answer_hi"]
+                entry.keywords = item["keywords"]
+                entry.status = "active"
+                updated += 1
+            else:
+                db.add(KnowledgeEntry(
+                    category_id=category.id,
+                    question=item["question"],
+                    answer_en=item["answer_en"],
+                    answer_hi=item["answer_hi"],
+                    keywords=item["keywords"],
+                    status="active",
+                ))
+                added += 1
 
         db.commit()
-        print(f"[Seed] Done. Seeded {added} Technex 2026 knowledge entries across {len(CATEGORIES)} categories.")
+        print(
+            f"[Seed] Done. Added {added} and updated {updated} Technex 2026 entries "
+            f"across {len(CATEGORIES)} categories."
+        )
     finally:
         db.close()
 
 
 if __name__ == "__main__":
-    run_seed(reset=True)
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Explicitly delete existing knowledge and logs before re-seeding.",
+    )
+    args = parser.parse_args()
+    run_seed(reset=args.reset)

@@ -22,7 +22,8 @@ _OUT_OF_CONTEXT_TERMS = {
     "joke", "jokes", "funny", "meme",
     "song", "songs", "music", "singer", "lyrics",
     "movie", "movies", "film", "actor", "actress", "netflix",
-    "news", "headlines", "politics", "election", "minister", "president",
+    "news", "headlines", "politics", "election", "minister", "prime minister", "president",
+    "capital of", "population of", "story", "poem", "shayari",
     "cricket score", "ipl", "world cup", "football", "fifa",
     "stock", "stocks", "share market", "bitcoin", "crypto", "gold price",
     "recipe", "cook", "cooking", "restaurant", "pizza", "biryani",
@@ -39,6 +40,37 @@ _DOMAIN_ANCHORS = {
     "robo sumo", "robosumo", "overdrive", "techquest", "agentic", "designx",
     "टेकनेक्स", "पलोटी", "हैकथॉन",
 }
+
+_SUPPORTED_COLLEGE_TERMS = {
+    "admission", "admissions", "hostel", "placement", "placements",
+    "college", "course", "courses", "library", "transport",
+    "एडमिशन", "दाखिला", "हॉस्टल", "प्लेसमेंट", "कॉलेज",
+}
+
+_MIXED_SPLIT_RE = re.compile(
+    r"\b(?:and\s+also|also|and|plus)\b|(?:\bऔर\b)|(?:,)",
+    re.IGNORECASE,
+)
+
+
+def strip_supported_mixed_clause(text: str) -> str:
+    """Drop clearly out-of-context clauses from mixed queries while preserving all relevant clauses."""
+    norm = normalize_text(text)
+    if not norm:
+        return norm
+
+    parts = [part.strip() for part in _MIXED_SPLIT_RE.split(text) if part.strip()]
+    if len(parts) <= 1:
+        return norm
+
+    kept = [
+        normalize_text(part)
+        for part in parts
+        if normalize_text(part) and not is_clearly_out_of_context(part)
+    ]
+    if kept and any(any(anchor in clause for anchor in _DOMAIN_ANCHORS) for clause in kept):
+        return " ".join(kept)
+    return norm
 
 
 def is_clearly_out_of_context(text: str) -> bool:

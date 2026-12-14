@@ -33,19 +33,51 @@ body,
 }
 
 .voice-status {
-  position: fixed;
-  bottom: 2.25rem;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
   font-size: 0.85rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: rgba(226, 232, 240, 0.65);
+}
+
+.voice-status-wrap {
+  position: fixed;
+  bottom: 2.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 2rem));
+  display: grid;
+  gap: 0.75rem;
+  text-align: center;
   pointer-events: none;
   user-select: none;
+}
+
+.conversation-panel {
+  max-height: 32vh;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  border-radius: 0.75rem;
+  background: rgba(5, 7, 14, 0.82);
+  backdrop-filter: blur(10px);
+  padding: 0.8rem 1rem;
+  text-align: left;
+  line-height: 1.45;
+  font-size: clamp(0.78rem, 1.25vw, 0.95rem);
+  color: rgba(226, 232, 240, 0.92);
+  pointer-events: auto;
+}
+
+.conversation-panel p + p {
+  margin-top: 0.55rem;
+}
+
+.conversation-panel span {
+  color: #38bdf8;
+  font-weight: 700;
 }
 
 .status-dot {
