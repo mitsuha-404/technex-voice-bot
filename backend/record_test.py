@@ -32,21 +32,18 @@ write("test_audio.wav", SAMPLE_RATE, audio_int16)
 
 print("\nRecording saved!")
 
-for language in [None, "hi", "en"]:
-    print("\nTesting language:", language or "AUTO")
+print("\nTesting English transcription")
 
-    segments, info = model.transcribe(
-        "test_audio.wav",
-        beam_size=5,
-        language=language,
-        initial_prompt="TECHNEX SVPCET. टेक्नेक्स क्या है? इस साल के कोऑर्डिनेटर्स कौन हैं? रजिस्ट्रेशन डेस्क कहाँ है? नागपुर."
-    )
+segments, _info = model.transcribe(
+    "test_audio.wav",
+    beam_size=5,
+    language="en",
+    initial_prompt="TECHNEX SVPCET. What is the event venue? Who are this year's coordinators?"
+)
 
-    print("Detected:", info.language)
-    print("Transcription:")
-
-    for segment in segments:
-        print(segment.text)
+print("Transcription:")
+for segment in segments:
+    print(segment.text)
 
 print("\nALL TESTS COMPLETE!")
 

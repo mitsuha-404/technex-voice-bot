@@ -1,6 +1,6 @@
 export interface AskResponse {
   answer: string;
-  language: 'en' | 'hi';
+  spoken_answer: string;
   found: boolean;
   outcome: 'ANSWERED' | 'UNKNOWN_IN_SCOPE' | 'OUT_OF_SCOPE';
 }
@@ -12,7 +12,6 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) |
  */
 export async function askQuestion(
   text: string,
-  language: 'en' | 'hi',
   sessionId: string
 ): Promise<AskResponse> {
   const response = await fetch(`${API_BASE_URL}/ask`, {
@@ -20,7 +19,6 @@ export async function askQuestion(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       text,
-      language,
       session_id: sessionId,
     }),
   });

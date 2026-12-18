@@ -2,7 +2,9 @@
 
 ## Current Status
 - Backend and frontend voice pipeline are implemented, verified, and updated for TECHNEX 2026 at SVPCET Nagpur.
+- The runtime is English-only: Faster-Whisper is forced to English, FAQ responses and fallbacks use English, and browser TTS uses an English voice.
 - Database-only FAQ matching remains the source of truth (61 active entries across 9 categories in `backend/voice_chatbot.db`).
+- Existing database records and the legacy `answer_hi` column are retained; the English-only change does not require a database reset or reseed.
 - Knowledge seeding is additive by default; destructive reset requires `seed.py --reset`.
 - Browser TTS (`window.speechSynthesis`) is used locally with completion and start-stall watchdogs; no external paid API or LLM is required.
 - Physical live-room microphone acoustics and live Chrome/Edge audio playback must still be checked manually on the event laptop before opening to visitors.
@@ -21,11 +23,11 @@
   - Added `1.25 s` silence stop, `12 s` max recording duration, synchronous recorder locking, `45 s` fetch timeout, `2.5 s` stop timeout, and `400 ms` post-action cooldown.
   - Preserved single shared `getUserMedia` stream and clean resource cleanup on unmount.
 - **Whisper Accuracy, Language Guard & Latency (`whisper_service.py`, `vocabulary.py`, `config.py`)**:
+  - Pinned Faster-Whisper transcription to English and removed language detection and retry logic.
   - Eliminated 20–40 s temperature-fallback loops by switching to single-pass decoding (`temperature=0.0`, `beam_size=1`, `best_of=1`) with segment-level hallucination filtering (`compression_ratio > 2.4`, `no_speech_prob > 0.6`, `avg_logprob < -0.88`, and low-confidence blank phrases).
   - Removed trailing Devanagari tokens from `initial_prompt` that triggered cross-script gibberish loops on noisy audio.
   - Added fast RMS silence bypass (`< 0.002` RMS returns in ~26 ms without invoking Whisper).
   - Added `local_files_only=True` offline-first model loading with Hugging Face fallback if cache is missing.
-  - Added neighboring-language recovery (`ur`/`mr`/`ne`/`sa`/`pa` -> re-transcribe as `hi`, low-confidence unknown -> `en`) and normalized output language to `en`/`hi`.
   - Expanded context-aware vocabulary correction in `vocabulary.py` for all 13 event names (including `"in vision"` / `"n vision"` -> `"Envision"` with negative-context guard `"in vision care"`), `TECHNEX`, `SVPCET`, and all faculty/mentor/coordinator names.
   - Made `WHISPER_MODEL_SIZE` (default `small`) and `WHISPER_CPU_THREADS` (default `6`) configurable in `backend/app/config.py`.
 - **Database Classification & Mixed-Query Fixes (`question_processor.py`, `database_search.py`, `main.py`)**:
@@ -39,15 +41,15 @@
 
 ## Verification Results
 - **Active Python Environment**: `backend\.venv312\Scripts\python.exe` (Python 3.12.10, `faster-whisper`, `av`, `fastapi`, `sqlalchemy`, `rapidfuzz`).
-- **Backend Unit Tests**: `20/20` tests pass in `0.428 s` (`python -m unittest discover -s tests -v`).
-- **Frontend Production Build**: `npm.cmd run build` (`tsc -b && vite build`) passes cleanly in `1.87 s`.
+- **Backend Unit Tests**: `23/23` tests pass in `0.429 s` (`python -m unittest discover -s tests -v`).
+- **Frontend Production Build**: `npm.cmd run build` (`tsc -b && vite build`) passes in `2.98 s`; Vite reports the existing large-chunk advisory.
 - **Live HTTP E2E Integration (`uvicorn` on `127.0.0.1:8011`)**:
   - `GET /health` -> `200 {"status":"ok"}`.
   - `OPTIONS /ask` CORS preflight -> `200` for `localhost:5173`, `127.0.0.1:5173`, `localhost:5174`, `127.0.0.1:5174`.
   - Spoken WAV -> `POST /transcribe` -> `POST /ask`: all 4 Technex queries returned `ANSWERED`, `weather.wav` returned `OUT_OF_SCOPE`.
   - Invalid requests: empty `/ask` -> `400`, missing `/transcribe` audio -> `400`, corrupt audio -> `500`.
 - **Live verification after local VAD integration**:
-  - Backend unit suite: `20/20` pass.
+  - Backend unit suite: `23/23` pass.
   - Frontend TypeScript and Vite production build: pass.
   - Live `GET /health` on port `8000`: `200`.
   - Live `POST /ask` for Envision: `ANSWERED`, `85.7 ms` measured HTTP round trip in this environment.
@@ -66,7 +68,7 @@
   - `test_audio.wav` (direct service): `3,356.6 ms`, `text=''` (noise hallucination filtered cleanly).
   - **API Average / Max (`small`)**: `4,020.1 ms` avg / `4,390.3 ms` max. Adding `1,250 ms` silence wait = **`~5.27 s` avg / `~5.64 s` max** end-of-speech to TTS start (slightly above the 5.0 s target).
 - **Alternative `base` model** (`temperature=0.0`, already cached locally in `~/.cache/huggingface/hub`):
-  - Measured `1,051.6 ms` avg / `1,201.9 ms` max on the same samples (+ `1,250 ms` silence wait = **`~2.30 s` avg** end-of-speech to TTS start, comfortably under 5 seconds). Set `WHISPER_MODEL_SIZE=base` in `backend/.env` if speed <3 s is preferred over `small`'s higher Hindi/Hinglish accuracy.
+  - Measured `1,051.6 ms` avg / `1,201.9 ms` max on the same samples (+ `1,250 ms` silence wait = **`~2.30 s` avg** end-of-speech to TTS start, comfortably under 5 seconds). Set `WHISPER_MODEL_SIZE=base` in `backend/.env` if speed <3 s is preferred over `small`'s higher English accuracy.
 - **Current recheck**:
   - The existing `test_audio.wav` with the `small` model was rejected as noise and returned empty text in `4,339.8 ms` service transcription time; this confirms the backend noise-hallucination filter is active.
 
@@ -76,8 +78,8 @@
   - SQLite database (`backend/voice_chatbot.db`) and all Python/Vite bundle dependencies run 100% locally with zero external API/LLM/CDN calls.
   - Silero VAD model, worklet, and ONNX Runtime WebAssembly assets are bundled in `frontend/public/vad/` and were served successfully over the local Vite server.
   - Windows has offline English SAPI/OneCore TTS voices installed (`Microsoft David`, `Microsoft Mark`, `Microsoft Zira`).
-- **Offline limitation**:
-  - No offline Hindi (`hi-IN`) Windows speech pack is currently installed on this machine (`GetInstalledVoices` / OneCore registry showed only `en-US` voices). Hindi TTS in Chrome/Edge will use online browser voices unless the Windows Hindi Speech Pack is installed via Windows Settings -> Time & Language -> Speech.
+- **TTS locale**:
+  - Browser speech synthesis uses `en-IN`, preferring an available `en-IN` voice and then any available English voice. Actual voice availability depends on the browser and operating system.
 
 ## Event-Day Commands
 
@@ -97,10 +99,9 @@ npm.cmd run dev -- --host 127.0.0.1
 Open `http://127.0.0.1:5173` in Google Chrome or Microsoft Edge, tap anywhere once, and allow microphone access.
 
 ## Required Manual Checks Before Event
-1. In Chrome/Edge, permit the microphone and speak one question each in English, Hindi, and Hinglish.
+1. In Chrome/Edge, permit microphone access and ask TECHNEX questions in English.
 2. Verify the recognized question, displayed answer, and spoken TTS audio match.
 3. Speak while the assistant is in `SPEAKING` state and confirm it ignores barge-in and resumes listening only after finishing.
 4. Test ambient room noise in the actual event hall to confirm background chatter does not trigger phantom recordings.
 5. Play background music alone and confirm no `/transcribe` request is started.
 6. Play background music while speaking and confirm speech is recognized but uncertain/singing-only input is ignored or rejected.
-7. For offline Hindi TTS, install the Windows Hindi (`hi-IN`) Speech Pack or verify Chrome/Edge online Hindi voices with Wi-Fi on/off.

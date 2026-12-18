@@ -16,7 +16,6 @@ interface UseVoiceAssistantResult {
   handleTapToStart: () => void;
 }
 
-const DEVANAGARI_RE = /[\u0900-\u097F]/;
 const ONSET_REQUIRED_FRAMES = 2; // ~100ms consecutive speech before starting MediaRecorder
 const MIN_ACTIVE_SPEECH_MS = 380; // Discard brief noise spikes (<380ms total active speech)
 const SILENCE_STOP_MS = 1250;
@@ -90,7 +89,7 @@ export function useVoiceAssistant(): UseVoiceAssistantResult {
   }, []);
 
   const speakReply = useCallback(
-    (text: string, lang: 'en' | 'hi') => {
+    (text: string) => {
       if (!ttsSupported) {
         cooldownUntilRef.current = performance.now() + POST_ACTION_COOLDOWN_MS;
         updateState('IDLE');
@@ -100,7 +99,7 @@ export function useVoiceAssistant(): UseVoiceAssistantResult {
 
       // Transition to SPEAKING before queuing TTS so recording stays strictly blocked (no barge-in)
       updateState('SPEAKING');
-      speak(text, lang, {
+      speak(text, {
         onStart: () => {
           const startedAt = performance.now();
           const endToSpeechMs =
@@ -143,7 +142,7 @@ export function useVoiceAssistant(): UseVoiceAssistantResult {
   );
 
   const handleFinalSpeech = useCallback(
-    async (transcript: string, detectedLang: 'en' | 'hi') => {
+    async (transcript: string) => {
       const cleaned = transcript.trim();
 
       if (cleaned.length < 2 || inFlightRef.current) {
@@ -153,7 +152,7 @@ export function useVoiceAssistant(): UseVoiceAssistantResult {
         return;
       }
 
-      console.log(`[Whisper] text="${cleaned}" language=${detectedLang}`);
+      console.log(`[Whisper] text="${cleaned}"`);
       setRecognizedText(cleaned);
       setAnswerText(null);
 
@@ -166,29 +165,22 @@ export function useVoiceAssistant(): UseVoiceAssistantResult {
 
       try {
         const askStart = performance.now();
-        const res = await askQuestion(
-          cleaned,
-          detectedLang,
-          sessionIdRef.current
-        );
+        const res = await askQuestion(cleaned, sessionIdRef.current);
         const askMs = performance.now() - askStart;
 
         console.log('[API Response]', res);
         setAnswerText(res.answer);
         answerReadyAtRef.current = performance.now();
         console.info(`[Voice Latency] ask_http=${askMs.toFixed(1)}ms`);
-        speakReply(res.answer, res.language);
+        speakReply(res.spoken_answer || res.answer);
       } catch (err) {
         console.error('[API Error]', err);
         setStatusMessage('Backend is unreachable. Please check the server.');
 
-        const errorMessage =
-          detectedLang === 'hi'
-            ? 'माफ़ कीजिए, अभी सर्वर से संपर्क नहीं हो पा रहा है।'
-            : 'Sorry, I cannot reach the server right now.';
+        const errorMessage = 'Sorry, I cannot reach the server right now.';
 
         setAnswerText(errorMessage);
-        speakReply(errorMessage, detectedLang);
+        speakReply(errorMessage);
       } finally {
         console.log(
           `[Latency] Total processing: ${(performance.now() - tStart).toFixed(1)}ms`
@@ -240,10 +232,7 @@ export function useVoiceAssistant(): UseVoiceAssistantResult {
         return;
       }
 
-      const detectedLang: 'en' | 'hi' =
-        result.language === 'hi' || DEVANAGARI_RE.test(cleaned) ? 'hi' : 'en';
-
-      await handleFinalSpeech(cleaned, detectedLang);
+      await handleFinalSpeech(cleaned);
     } catch (err) {
       console.error('[Whisper Error]', err);
       cooldownUntilRef.current = performance.now() + POST_ACTION_COOLDOWN_MS;

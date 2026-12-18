@@ -10,7 +10,6 @@ const TRANSCRIBE_TIMEOUT_MS = 45000;
 export interface TranscriptionResponse {
   text: string;
   raw_text: string;
-  language: string;
   timings_ms?: Record<string, number>;
   fallback_segments?: number;
   max_temperature?: number;
@@ -145,7 +144,6 @@ export function useWhisper(stream: MediaStream | null) {
         return {
           text: '',
           raw_text: '',
-          language: 'en',
           timings_ms: { recording_discarded_empty: Math.round(recordingMs) },
         };
       }

@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type SpeechLang = 'en-IN' | 'hi-IN';
-
 interface SpeechRecognitionEventLike {
   resultIndex: number;
   results: {
@@ -44,9 +42,8 @@ function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null 
 
 interface UseSpeechRecognitionOptions {
   enabled: boolean;
-  lang?: SpeechLang;
   onInterimSpeech?: (transcript: string) => void;
-  onFinalSpeech: (transcript: string, lang: 'en' | 'hi') => void;
+  onFinalSpeech: (transcript: string) => void;
   onError?: (message: string) => void;
 }
 
@@ -57,15 +54,12 @@ interface UseSpeechRecognitionResult {
   resume: () => void;
 }
 
-const DEVANAGARI_RE = /[\u0900-\u097F]/;
-
 /**
- * Continuous browser Web Speech API wrapper (en-IN / hi-IN) with auto-restart.
+ * Continuous English browser Web Speech API wrapper with auto-restart.
  * Isolated in its own hook so STT can be swapped later without touching UI.
  */
 export function useSpeechRecognition({
   enabled,
-  lang = 'en-IN',
   onInterimSpeech,
   onFinalSpeech,
   onError,
@@ -121,7 +115,7 @@ export function useSpeechRecognition({
     const recognition = new RecognitionCtor();
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = lang;
+    recognition.lang = 'en-IN';
 
     // Reset pause state whenever a fresh recognition instance is initialized
     pausedRef.current = false;
@@ -144,9 +138,7 @@ export function useSpeechRecognition({
 
         if (result.isFinal) {
           lastInterimRef.current = '';
-          const detectedLang: 'en' | 'hi' =
-            DEVANAGARI_RE.test(transcript) || lang === 'hi-IN' ? 'hi' : 'en';
-          onFinalRef.current(transcript, detectedLang);
+          onFinalRef.current(transcript);
         } else {
           interim += (interim ? ' ' : '') + transcript;
         }
@@ -175,9 +167,7 @@ export function useSpeechRecognition({
       const leftover = lastInterimRef.current.trim();
       if (leftover.length >= 2 && !pausedRef.current) {
         lastInterimRef.current = '';
-        const detectedLang: 'en' | 'hi' =
-          DEVANAGARI_RE.test(leftover) || lang === 'hi-IN' ? 'hi' : 'en';
-        onFinalRef.current(leftover, detectedLang);
+        onFinalRef.current(leftover);
       }
       // Auto-restart continuous listening unless paused or disabled
       if (!pausedRef.current && enabledRef.current) {
@@ -202,7 +192,7 @@ export function useSpeechRecognition({
       }
       recognitionRef.current = null;
     };
-  }, [lang, enabled, startRecognition]);
+  }, [enabled, startRecognition]);
 
   return { isSupported, isListening, pause, resume };
 }

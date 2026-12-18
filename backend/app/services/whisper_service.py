@@ -9,8 +9,6 @@ from faster_whisper.audio import decode_audio
 
 from app.config import settings
 
-_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
-_SOUTH_ASIAN_LANGS = {"ur", "mr", "ne", "sa", "pa", "sd", "gu"}
 _HALLUCINATION_PHRASES = {
     "thank you",
     "thank you.",
@@ -21,10 +19,15 @@ _HALLUCINATION_PHRASES = {
     "you",
     "you.",
 }
+_NON_ASCII_RE = re.compile(r"[^\x00-\x7f]")
 
 _INITIAL_PROMPT = (
-    "TECHNEX 2026 at SVPCET Nagpur. Questions are in English, Hindi, or Hinglish "
-    "about events, rounds, venue, fees, prizes, coordinators, mentors, and faculty. "
+    "TECHNEX 2026 at SVPCET Nagpur. Questions are in English. "
+    "Common question phrases: When is TECHNEX 2026? "
+    "Where is TECHNEX 2026? What is TECHNEX 2026? "
+    "Who are the coordinators? How can I register? "
+    "Listen carefully to question words such as when, where, what, who, and how. "
+    "Questions are about events, rounds, venue, fees, prizes, coordinators, mentors, and faculty. "
     "Events: Hack The Hardware, Hackathon, Envision, Vortex, Gamers Conquest 3.0, "
     "APEX CTF, BIZCON 2026, Coastal Clash 3.0, Robo Sumo, Overdrive, "
     "TECHQUEST 2k26, Agentic Arena, DesignX Studio."
@@ -61,11 +64,10 @@ class WhisperService:
 
         print(f"[Whisper] {model_size} model ready (offline_cache={self.loaded_offline})")
 
-    def _run_transcribe(self, audio: np.ndarray, language: str | None):
+    def _run_transcribe(self, audio: np.ndarray):
         return self.model.transcribe(
             audio,
-            beam_size=1,
-            best_of=1,
+            beam_size=5,
             temperature=0.0,
             vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 400},
@@ -73,7 +75,7 @@ class WhisperService:
             no_speech_threshold=0.6,
             compression_ratio_threshold=2.2,
             log_prob_threshold=-0.9,
-            language=language,
+            language="en",
             initial_prompt=_INITIAL_PROMPT,
         )
 
@@ -85,6 +87,8 @@ class WhisperService:
         for segment in segments:
             seg_text = segment.text.strip()
             if not seg_text:
+                continue
+            if _NON_ASCII_RE.search(seg_text):
                 continue
             no_speech = getattr(segment, "no_speech_prob", 0.0) or 0.0
             logprob = getattr(segment, "avg_logprob", 0.0) or 0.0
@@ -110,7 +114,7 @@ class WhisperService:
         max_temperature = max(temperatures, default=0.0)
         return text, fallback_segments, max_temperature
 
-    def transcribe(self, audio_bytes: bytes, suffix: str = ".webm", language: str | None = None):
+    def transcribe(self, audio_bytes: bytes, suffix: str = ".webm"):
         total_start = time.perf_counter()
 
         preprocess_start = time.perf_counter()
@@ -122,7 +126,6 @@ class WhisperService:
             total_ms = (time.perf_counter() - total_start) * 1000
             return {
                 "text": "",
-                "language": "en",
                 "timings_ms": {
                     "audio_preprocess": round(preprocess_ms, 1),
                     "transcription_prepare": 0.0,
@@ -134,33 +137,15 @@ class WhisperService:
             }
 
         prepare_start = time.perf_counter()
-        segments, info = self._run_transcribe(audio, language=language)
+        segments, _info = self._run_transcribe(audio)
         prepare_ms = (time.perf_counter() - prepare_start) * 1000
 
         inference_start = time.perf_counter()
         segments_list = list(segments)
         text, fallback_segments, max_temperature = self._filter_segments(segments_list)
 
-        # Recover cleanly if Whisper auto-detected a neighboring language (e.g. Urdu/Marathi/Nepali)
-        if language is None and info.language not in {"en", "hi"}:
-            retry_lang = (
-                "hi"
-                if info.language in _SOUTH_ASIAN_LANGS
-                else ("en" if info.language_probability < 0.7 else None)
-            )
-            if retry_lang is not None:
-                retry_segments, retry_info = self._run_transcribe(audio, language=retry_lang)
-                retry_text, retry_fb, retry_temp = self._filter_segments(list(retry_segments))
-                if retry_text:
-                    text = retry_text
-                    fallback_segments = retry_fb
-                    max_temperature = retry_temp
-                    info = retry_info
-
         inference_ms = (time.perf_counter() - inference_start) * 1000
         total_ms = (time.perf_counter() - total_start) * 1000
-
-        out_language = "hi" if (info.language == "hi" or _DEVANAGARI_RE.search(text)) else "en"
 
         timings_ms = {
             "audio_preprocess": round(preprocess_ms, 1),
@@ -173,13 +158,12 @@ class WhisperService:
             f"preprocess={preprocess_ms:.1f}ms "
             f"prepare={prepare_ms:.1f}ms "
             f"inference={inference_ms:.1f}ms "
-            f"total={total_ms:.1f}ms language={out_language} (raw={info.language}) "
+            f"total={total_ms:.1f}ms "
             f"fallback_segments={fallback_segments} "
             f"max_temperature={max_temperature:.1f}"
         )
         return {
             "text": text,
-            "language": out_language,
             "timings_ms": timings_ms,
             "fallback_segments": fallback_segments,
             "max_temperature": max_temperature,

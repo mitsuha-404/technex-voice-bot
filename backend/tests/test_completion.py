@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import time
 import unittest
 import wave
+from unittest.mock import patch
 
 from fastapi import HTTPException
 import numpy as np
@@ -14,6 +15,7 @@ from app.main import allowed_origins, health_check
 from app.routes.ask import AskRequest, ask_question
 from app.routes.transcribe import transcribe_audio
 from app.services.database_search import refresh_cache, search_knowledge_result, SearchStatus
+from app.services.language import sanitize_spoken_answer
 from app.services.vocabulary import correct_vocabulary
 from app.services.whisper_service import WhisperService
 
@@ -49,29 +51,21 @@ class CompletionTests(unittest.TestCase):
         self.assertGreaterEqual(self.entry_count, 50)
 
     def test_basic_envision_match(self):
-        result = search_knowledge_result("Tell me about Envision", "en")
+        result = search_knowledge_result("Tell me about Envision")
         self.assertEqual(result.status, SearchStatus.ANSWERED)
         self.assertIn("Envision", result.answer)
 
-    def test_hindi_and_hinglish_matches(self):
-        hinglish = search_knowledge_result("Envision ke baare mein batao", "hi")
-        self.assertEqual(hinglish.status, SearchStatus.ANSWERED)
-        self.assertIn("एनविज़न", hinglish.answer)
-
-        hindi_dates = search_knowledge_result("टेकनेक्स कब है?", "hi")
-        self.assertEqual(hindi_dates.status, SearchStatus.ANSWERED)
-        self.assertIn("19 और 20 दिसंबर", hindi_dates.answer)
-
-        hindi_rounds = search_knowledge_result("हैकथॉन में कितने राउंड हैं?", "hi")
-        self.assertEqual(hindi_rounds.status, SearchStatus.ANSWERED)
-        self.assertIn("3 राउंड्स", hindi_rounds.answer)
+    def test_matching_always_returns_english_answer(self):
+        result = search_knowledge_result("Tell me about Envision")
+        self.assertEqual(result.status, SearchStatus.ANSWERED)
+        self.assertTrue(result.answer.isascii())
 
     def test_people_match(self):
-        result = search_knowledge_result("Who are the faculty coordinators?", "en")
+        result = search_knowledge_result("Who are the faculty coordinators?")
         self.assertEqual(result.status, SearchStatus.ANSWERED)
         self.assertIn("Shankar", result.answer)
 
-        mentors = search_knowledge_result("Who are the mentors of Technex?", "en")
+        mentors = search_knowledge_result("Who are the mentors of Technex?")
         self.assertEqual(mentors.status, SearchStatus.ANSWERED)
         self.assertIn("Vaibhav Varma", mentors.answer)
 
@@ -82,23 +76,20 @@ class CompletionTests(unittest.TestCase):
             "Recommend a movie",
             "What is the stock market doing?",
             "Who is the Prime Minister of India?",
-            "आज मौसम कैसा है?",
         ):
             with self.subTest(text=text):
-                result = search_knowledge_result(text, "en")
+                result = search_knowledge_result(text)
                 self.assertEqual(result.status, SearchStatus.OUT_OF_SCOPE)
 
     def test_mixed_question_preserves_supported_clause(self):
         result = search_knowledge_result(
-            "What is Envision and also tell me today's weather?",
-            "en",
+            "What is Envision and also tell me today's weather?"
         )
         self.assertEqual(result.status, SearchStatus.ANSWERED)
         self.assertIn("Envision", result.answer)
 
         venue_and_rounds = search_knowledge_result(
-            "What is the venue and total rounds for Hackathon?",
-            "en",
+            "What is the venue and total rounds for Hackathon?"
         )
         self.assertEqual(venue_and_rounds.status, SearchStatus.ANSWERED)
         self.assertIn("3 stages", venue_and_rounds.answer)
@@ -109,16 +100,15 @@ class CompletionTests(unittest.TestCase):
             "Is parking available during Technex at SVPCET?",
         ):
             with self.subTest(text=text):
-                result = search_knowledge_result(text, "en")
+                result = search_knowledge_result(text)
                 self.assertEqual(result.status, SearchStatus.UNKNOWN_IN_SCOPE)
 
     def test_session_context_does_not_force_false_positive(self):
         session_id = "isolation-session"
-        first = search_knowledge_result("Tell me about Envision", "en", session_id=session_id)
+        first = search_knowledge_result("Tell me about Envision", session_id=session_id)
         self.assertEqual(first.status, SearchStatus.ANSWERED)
         followup_unknown = search_knowledge_result(
             "What is the dress code for Technex judges?",
-            "en",
             session_id=session_id,
         )
         self.assertEqual(followup_unknown.status, SearchStatus.UNKNOWN_IN_SCOPE)
@@ -154,18 +144,16 @@ class CompletionTests(unittest.TestCase):
         )
         for name in names:
             with self.subTest(name=name, query="overview"):
-                result = search_knowledge_result(f"Tell me about {name}", "en")
+                result = search_knowledge_result(f"Tell me about {name}")
                 self.assertEqual(result.status, SearchStatus.ANSWERED)
             with self.subTest(name=name, query="rounds_venue"):
                 rounds_res = search_knowledge_result(
-                    f"What is the venue and how many rounds in {name}?",
-                    "en",
+                    f"What is the venue and how many rounds in {name}?"
                 )
                 self.assertEqual(rounds_res.status, SearchStatus.ANSWERED)
             with self.subTest(name=name, query="coordinators"):
                 coord_res = search_knowledge_result(
-                    f"Who are the coordinators for {name}?",
-                    "en",
+                    f"Who are the coordinators for {name}?"
                 )
                 self.assertEqual(coord_res.status, SearchStatus.ANSWERED)
 
@@ -192,17 +180,17 @@ class CompletionTests(unittest.TestCase):
                 self.assertIn(official_name, corrected)
 
     def test_ambiguous_questions_return_unknown_or_answer_only_with_specific_overlap(self):
-        ambiguous = search_knowledge_result("Tell me about the technex event details", "en")
+        ambiguous = search_knowledge_result("Tell me about the technex event details")
         self.assertIn(
             ambiguous.status,
             (SearchStatus.ANSWERED, SearchStatus.UNKNOWN_IN_SCOPE),
         )
-        unrelated = search_knowledge_result("Who won yesterday's cricket match?", "en")
+        unrelated = search_knowledge_result("Who won yesterday's cricket match?")
         self.assertEqual(unrelated.status, SearchStatus.OUT_OF_SCOPE)
 
     def test_database_matching_latency_is_bounded(self):
         start = time.perf_counter()
-        result = search_knowledge_result("Tell me about Envision", "en")
+        result = search_knowledge_result("Tell me about Envision")
         elapsed_ms = (time.perf_counter() - start) * 1000
         self.assertEqual(result.status, SearchStatus.ANSWERED)
         self.assertLess(elapsed_ms, 100.0)
@@ -220,17 +208,60 @@ class CompletionTests(unittest.TestCase):
     def test_frontend_ask_payload_contract_returns_expected_response(self):
         payload = AskRequest.model_validate({
             "text": "Tell me about Envision",
-            "language": "en",
             "session_id": "frontend-session",
         })
         response = ask_question(payload, FakeDatabase())
         self.assertEqual(response.outcome, SearchStatus.ANSWERED)
         self.assertTrue(response.answer)
+        self.assertEqual(response.spoken_answer, response.answer)
+        self.assertTrue(response.answer.isascii())
+        self.assertFalse(hasattr(response, "language"))
+        self.assertFalse(hasattr(response, "answer_hi"))
+
+    def test_phone_numbers_are_hidden_from_speech_but_kept_in_display_answer(self):
+        payload = AskRequest.model_validate({
+            "text": "Who are the coordinators for Envision?",
+            "session_id": "phone-sanitization-session",
+        })
+        response = ask_question(payload, FakeDatabase())
+        self.assertEqual(response.outcome, SearchStatus.ANSWERED)
+        self.assertRegex(response.answer, r"\b\d{10}\b")
+        self.assertNotRegex(response.spoken_answer, r"\b\d{10}\b")
+        self.assertIn("Abhinav Singh", response.spoken_answer)
+
+    def test_spoken_answer_phone_sanitizer_preserves_meaningful_numbers(self):
+        answer = (
+            "TECHNEX 2026 has 13 events. Contact Lalit Rathod at 74989 46090 "
+            "or Kevin Fernandes at 7559255606. Envision has 4 rounds."
+        )
+        spoken = sanitize_spoken_answer(answer)
+        self.assertNotRegex(spoken, r"(?<!\d)(?:\d{10}|\d{5}\s+\d{5})(?!\d)")
+        self.assertIn("TECHNEX 2026", spoken)
+        self.assertIn("13 events", spoken)
+        self.assertIn("4 rounds", spoken)
+        self.assertIn("Lalit Rathod", spoken)
+        self.assertIn("Kevin Fernandes", spoken)
+
+    def test_unknown_in_scope_fallback_is_english(self):
+        payload = AskRequest.model_validate({
+            "text": "What is the dress code for Technex judges?",
+            "session_id": "english-fallback-session",
+        })
+        response = ask_question(payload, FakeDatabase())
+        self.assertEqual(response.outcome, SearchStatus.UNKNOWN_IN_SCOPE)
+        self.assertTrue(response.answer.isascii())
+
+        out_of_scope_payload = AskRequest.model_validate({
+            "text": "What is the weather today?",
+            "session_id": "out-of-scope-fallback-session",
+        })
+        out_of_scope_response = ask_question(out_of_scope_payload, FakeDatabase())
+        self.assertEqual(out_of_scope_response.outcome, SearchStatus.OUT_OF_SCOPE)
+        self.assertTrue(out_of_scope_response.answer.isascii())
 
     def test_empty_ask_payload_returns_400_instead_of_422(self):
         payload = AskRequest.model_validate({
             "text": "",
-            "language": "en",
             "session_id": "frontend-session",
         })
         with self.assertRaises(HTTPException) as raised:
@@ -291,8 +322,48 @@ class CompletionTests(unittest.TestCase):
             compression_ratio=0.75,
             temperature=0.0,
         )
-        filtered_text, _, _ = WhisperService._filter_segments([noisy_seg, loop_seg, valid_seg])
+        non_english_seg = SimpleNamespace(
+            text="Olá",
+            no_speech_prob=0.01,
+            avg_logprob=-0.1,
+            compression_ratio=0.75,
+            temperature=0.0,
+        )
+        filtered_text, _, _ = WhisperService._filter_segments(
+            [noisy_seg, loop_seg, non_english_seg, valid_seg]
+        )
         self.assertEqual(filtered_text, "Tell me about Envision.")
+
+    def test_whisper_transcribes_only_in_english(self):
+        class FakeModel:
+            def __init__(self):
+                self.language = None
+                self.calls = 0
+
+            def transcribe(self, _audio, **kwargs):
+                self.language = kwargs["language"]
+                self.calls += 1
+                segment = SimpleNamespace(
+                    text=" Tell me about Envision.",
+                    no_speech_prob=0.01,
+                    avg_logprob=-0.30,
+                    compression_ratio=0.75,
+                    temperature=0.0,
+                )
+                return iter([segment]), SimpleNamespace(language="en", language_probability=1.0)
+
+        fake_service = WhisperService.__new__(WhisperService)
+        fake_service.model = FakeModel()
+        with patch(
+            "app.services.whisper_service.decode_audio",
+            return_value=np.ones(1600, dtype=np.float32),
+        ):
+            result = fake_service.transcribe(b"fake audio")
+
+        self.assertEqual(fake_service.model.language, "en")
+        self.assertEqual(fake_service.model.calls, 1)
+        self.assertEqual(result["text"], "Tell me about Envision.")
+        self.assertNotIn("language", result)
 
     def test_transcribe_response_matches_frontend_shape(self):
         class FakeWhisper:
@@ -300,7 +371,6 @@ class CompletionTests(unittest.TestCase):
                 self.suffix = suffix
                 return {
                     "text": "Tell me about in vision at technex",
-                    "language": "en",
                     "timings_ms": {
                         "audio_preprocess": 3.0,
                         "transcription_prepare": 4.0,
@@ -322,7 +392,7 @@ class CompletionTests(unittest.TestCase):
         response = asyncio.run(transcribe_audio(request, upload))
         self.assertIn("Envision", response["text"])
         self.assertEqual(response["raw_text"], "Tell me about in vision at technex")
-        self.assertEqual(response["language"], "en")
+        self.assertNotIn("language", response)
         self.assertEqual(response["fallback_segments"], 0)
         self.assertEqual(response["max_temperature"], 0.0)
         self.assertEqual(whisper.suffix, ".webm")

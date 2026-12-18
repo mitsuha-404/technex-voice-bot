@@ -52,7 +52,6 @@ async def transcribe_audio(
         return {
             "text": corrected_text,
             "raw_text": raw_text,
-            "language": result["language"],
             "timings_ms": timings_ms,
             "fallback_segments": result.get("fallback_segments", 0),
             "max_temperature": result.get("max_temperature", 0.0),

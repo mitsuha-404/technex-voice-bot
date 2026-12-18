@@ -16,3 +16,8 @@ dist/
 build/
 
 *.tsbuildinfo
+
+# Local backup files
+*.backup
+*.backup-*
+*.bak

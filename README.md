@@ -1,6 +1,6 @@
 # TECHNEX 2026 Voice Assistant (SVPCET Nagpur)
 
-A voice-powered AI assistant with a 3D holographic orb interface for **TECHNEX 2026** at **St. Vincent Pallotti College of Engineering and Technology (SVPCET), Nagpur** (19–20 December 2026). Uses local **Faster-Whisper** speech-to-text, strict **SQLite + RapidFuzz** database matching (no external LLM, no hallucinations), and **Web Speech API** synthesis in **English** and **Hindi** (with Hinglish support).
+A voice-powered AI assistant with a 3D holographic orb interface for **TECHNEX 2026** at **St. Vincent Pallotti College of Engineering and Technology (SVPCET), Nagpur** (19–20 December 2026). Uses local **Faster-Whisper** speech-to-text forced to English, strict **SQLite + RapidFuzz** database matching (no external LLM, no hallucinations), and English **Web Speech API** synthesis.
 
 ---
 
@@ -11,7 +11,7 @@ flowchart LR
     A["Speak (Mic + RMS Gate + Local Silero VAD)"] --> B["LISTENING (1.25s Silence Stop)"]
     B --> C["POST /transcribe (Whisper + Vocabulary Correction)"]
     C --> D["POST /ask (DB Classification)"]
-    D -- "ANSWERED" --> E["DB Answer (EN/HI)"]
+    D -- "ANSWERED" --> E["English DB Answer"]
     D -- "UNKNOWN_IN_SCOPE" --> F["Help Desk Redirect"]
     D -- "OUT_OF_SCOPE" --> G["TECHNEX Scope Redirect"]
     E --> H["SPEAKING (No Barge-In)"]
@@ -37,7 +37,7 @@ MATCH_THRESHOLD=70
 WHISPER_MODEL_SIZE=small
 WHISPER_CPU_THREADS=6
 ```
-*(Tip: `WHISPER_MODEL_SIZE=base` is also cached locally and cuts transcription latency to ~1.1 s if faster response is preferred over `small`'s higher multilingual accuracy.)*
+*(Tip: `WHISPER_MODEL_SIZE=base` is also cached locally and cuts transcription latency to ~1.1 s if faster response is preferred over `small`'s higher English accuracy.)*
 
 ```env
 # frontend/.env
@@ -89,3 +89,4 @@ Chrome or Edge microphone permission is still required.
 
 Edit entries in `backend/seed.py`, run `.\.venv312\Scripts\python.exe seed.py`, and restart the backend server.
 Seeding is additive/updating by default; use `seed.py --reset` only if you want to clear existing database entries and conversation logs.
+The English-only runtime always returns `answer_en`; existing database records, including the legacy `answer_hi` values, are retained. The language migration does not require reseeding or resetting the database.

@@ -82,6 +82,15 @@ export function useMicVolume(enabled = true, pauseCalibration = false): UseMicVo
             model: 'v5',
             baseAssetPath: '/vad/',
             onnxWASMBasePath: '/vad/onnx/',
+            ortConfig: (ort) => {
+              ort.env.logLevel = 'error';
+              ort.env.wasm.wasmPaths = import.meta.env.DEV
+  ? 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/'
+  : {
+      mjs: '/vad/onnx/ort-wasm-simd-threaded.mjs',
+      wasm: '/vad/onnx/ort-wasm-simd-threaded.wasm',
+    };
+            },
             positiveSpeechThreshold: 0.65,
             negativeSpeechThreshold: 0.45,
             redemptionMs: 700,

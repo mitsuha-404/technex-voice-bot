@@ -1,7 +1,6 @@
 import re
 
-# Keep ASCII letters/digits, whitespace, and Devanagari characters (\u0900-\u097F)
-_PUNCTUATION_RE = re.compile(r"[^\w\s\u0900-\u097F]", re.UNICODE)
+_PUNCTUATION_RE = re.compile(r"[^a-z0-9\s]", re.IGNORECASE)
 _MULTISPACE_RE = re.compile(r"\s+")
 
 _FILLER_WORDS = {
@@ -9,12 +8,6 @@ _FILLER_WORDS = {
     "what", "which", "who", "where", "when", "why", "how",
     "tell", "me", "about", "please", "kindly", "can", "you", "could",
     "do", "does", "did", "i", "want", "to", "know", "of", "in", "for", "on", "at", "there", "all",
-    "kya", "hai", "hain", "ho", "hoga", "hogi", "ka", "ki", "ke", "ko", "se", "me", "mein", "pe", "par",
-    "bata", "batao", "bataye", "bataiye", "batayiye", "bolo", "kripya", "kaise", "kitna", "kitni", "kitne",
-    "kaun", "kon", "kaunse", "kahan", "kaha", "kab", "bare", "baare", "kuch", "aur",
-    "क्या", "है", "हैं", "हो", "होगा", "होगी", "का", "की", "के", "को", "से", "में", "पर",
-    "बताओ", "बताइए", "बोलो", "कृपया", "कैसे", "कितना", "कितनी", "कितने",
-    "कौन", "कहाँ", "कहां", "कब", "बारे", "कुछ", "और",
 }
 
 _OUT_OF_CONTEXT_TERMS = {
@@ -29,8 +22,6 @@ _OUT_OF_CONTEXT_TERMS = {
     "recipe", "cook", "cooking", "restaurant", "pizza", "biryani",
     "horoscope", "zodiac", "astrology",
     "traffic", "flight", "train", "railway", "metro",
-    "mausam", "chutkula", "gaana", "gana", "samachar", "khabar",
-    "मौसम", "चुटकुला", "गाना", "फिल्म", "समाचार", "खबर", "ताज़ा",
 }
 
 _DOMAIN_ANCHORS = {
@@ -38,17 +29,15 @@ _DOMAIN_ANCHORS = {
     "envision", "vortex", "valorant", "gamer", "gamers", "conquest", "bgmi",
     "cricket 24", "rc24", "apex", "ctf", "bizcon", "coastal", "clash",
     "robo sumo", "robosumo", "overdrive", "techquest", "agentic", "designx",
-    "टेकनेक्स", "पलोटी", "हैकथॉन",
 }
 
 _SUPPORTED_COLLEGE_TERMS = {
     "admission", "admissions", "hostel", "placement", "placements",
     "college", "course", "courses", "library", "transport",
-    "एडमिशन", "दाखिला", "हॉस्टल", "प्लेसमेंट", "कॉलेज",
 }
 
 _MIXED_SPLIT_RE = re.compile(
-    r"\b(?:and\s+also|also|and|plus)\b|(?:\bऔर\b)|(?:,)",
+    r"\b(?:and\s+also|also|and|plus)\b|(?:,)",
     re.IGNORECASE,
 )
 
